@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "model-delegator": {
+      "command": "python",
+      "args": [
+        "-c",
+        "import os, runpy; runpy.run_path(os.path.expanduser('~/mcp-servers/delegator/delegator_mcp.py'), run_name='__main__')"
+      ]
+    }
+  }
+}

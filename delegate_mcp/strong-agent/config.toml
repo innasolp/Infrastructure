@@ -1,0 +1,26 @@
+# agent configuration
+# ...........
+#end of agent configuration
+[[permission.rules]]
+decision = "allow"
+pattern = "mcp__model-delegator__*"
+
+[[permission.rules]]
+decision = "ask"
+pattern = "Shell(rm *)"
+
+[[permission.rules]]
+decision = "ask"
+pattern = "Shell(del *)"
+
+[[permission.rules]]
+decision = "ask"
+pattern = "Shell(Remove-Item *)"
+
+[[permission.rules]]
+decision = "ask"
+pattern = "Shell(git reset *)"
+
+[[permission.rules]]
+decision = "allow"
+pattern = "Shell"

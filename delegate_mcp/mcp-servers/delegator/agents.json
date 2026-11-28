@@ -1,0 +1,42 @@
+{
+  "default_agent_id": "gigacode",
+  "bridge": {
+    "host": "127.0.0.1",
+    "port": 8765,
+    "heartbeat_ttl_sec": 25
+  },
+  "healthcheck": {
+    "cache_ttl_sec": 30,
+    "openai_timeout_sec": 4.0
+  },
+  "agents": [
+    {
+      "id": "gigacode",
+      "name": "GigaCode (Чат в IDE)",
+      "description": "Встроенный ассистент Сбера в VS Code для генерации функций, тестов и рефакторинга.",
+      "transport": "ide_bridge",
+      "extension_id": "GigaCode.gigacode-vscode",
+      "vscode_focus_command": "",
+      "timeout_sec": 180
+    },
+    {
+      "id": "yandex-sourcecraft",
+      "name": "SourceCraft Code Assistant (Чат в IDE)",
+      "description": "Встроенный ИИ-ассистент Яндекса в VS Code для написания кода, документации и разбора ошибок.",
+      "transport": "ide_bridge",
+      "extension_id": "yandex-cloud.sourcecraft-code-assist",
+      "vscode_focus_command": "",
+      "timeout_sec": 180
+    },
+    {
+      "id": "koda",
+      "name": "Koda (Чат в IDE)",
+      "description": "Кодинг-агент Koda в VS Code для пошаговой правки файлов и отладки.",
+      "transport": "ide_bridge",
+      "extension_id": "Koda.koda",
+      "vscode_focus_command": "",
+      "health_url": "https://api.kodacode.ru",
+      "timeout_sec": 180
+    }
+  ]
+}
