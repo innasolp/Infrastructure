@@ -1,0 +1,70 @@
+name: Pr-agent code reviewer (via Tailscale)
+
+on:
+  workflow_dispatch: 
+    inputs:
+      pr_number:
+        description: 'Input pull request number'
+        required: true
+        type: string
+      api:
+        description: 'Select api'
+        required: true
+        default: 'LLAMA'
+        type: choice
+        options:
+          - 'LLAMA'
+          - 'OPENROUTER' 
+          - 'OLLAMA' 
+          - 'PGSGROVE'
+          - 'GPTUNNEL'
+          - 'AITUNNEL'
+          - 'TEAMO'
+          - 'GOOGLEAI'
+      model_name:
+        description: 'Select model'
+        required: true
+        default: 'qwen2.5-coder:7b'
+        type: choice
+        options:
+          - 'qwen2.5-coder:7b' 
+          - 'qwen2.5-coder:14b'
+          - 'qwen2.5-coder:3b'
+          - 'qwen/qwen3.8-27b:free'
+          - 'deepseek-v4-pro'
+          - 'deepseek-v4-pro-0813'
+          - 'deepseek-v4.1-flash'
+          - 'gemini-4-hydrogen'
+          - 'gemma-4-31b-it'
+          - 'gemma-4-26b-a4b-it'
+          - 'gemini-3.8-flash'
+      language:
+        description: 'Select response language'
+        required: true
+        default: 'English'
+        type: choice
+        options:
+          - 'English'
+          - 'Russian'
+
+jobs:  
+          
+  ai-review-openai:      
+     if: ${{ inputs.api != 'OLLAMA'}} 
+     uses : innasolp/GithubActions/.github/workflows/ai-review-pr-agent-openai.yaml@main
+     with:
+       pr_number: ${{ inputs.pr_number }}
+       model_name: ${{ inputs.model_name }}
+       language: ${{ inputs.language }}
+       api: ${{ inputs.api }}
+     secrets: inherit 
+     
+  ai-review-ollama:      
+      if: ${{ inputs.api == 'OLLAMA'}} 
+      uses : innasolp/GithubActions/.github/workflows/ai-review-pr-agent-ollama.yaml@main
+      with:
+        pr_number: ${{ inputs.pr_number }}
+        model_name: ${{ inputs.model_name }}
+        language: ${{ inputs.language }}
+      secrets: inherit   
+     
