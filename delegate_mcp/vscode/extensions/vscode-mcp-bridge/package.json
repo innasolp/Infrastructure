@@ -2,31 +2,27 @@
   "name": "mcp-ide-bridge",
   "displayName": "MCP IDE Bridge",
   "publisher": "local",
-  "version": "0.1.0",
-  "engines": {
-    "vscode": "^1.80.0"
-  },
-  "capabilities": {
-    "untrustedWorkspaces": {
-      "supported": true
-    }
-  },
-  "activationEvents": [
-    "onStartupFinished"
-  ],
+  "version": "0.2.0",
+  "engines": { "vscode": "^1.80.0" },
+  "capabilities": { "untrustedWorkspaces": { "supported": true } },
+  "activationEvents": ["onStartupFinished"],
   "main": "./extension.js",
   "contributes": {
     "commands": [
-      {
-        "command": "mcpBridge.sendResult",
-        "title": "MCP Bridge: Отправить ответ из буфера обмена"
-      }
+      { "command": "mcpBridge.sendResult", "title": "MCP Bridge: Отправить ответ из буфера обмена" },
+      { "command": "mcpBridge.markRunning", "title": "MCP Bridge: Отметить задачу как выполняющуюся" },
+      { "command": "mcpBridge.showClientId", "title": "MCP Bridge: Показать client_id" }
     ],
     "keybindings": [
-      {
-        "command": "mcpBridge.sendResult",
-        "key": "ctrl+alt+m"
+      { "command": "mcpBridge.sendResult", "key": "ctrl+alt+m" },
+      { "command": "mcpBridge.markRunning", "key": "ctrl+alt+r" }
+    ],
+    "configuration": {
+      "title": "MCP IDE Bridge",
+      "properties": {
+        "mcpBridge.url": { "type": "string", "default": "http://127.0.0.1:8765", "scope": "machine", "description": "URL локального MCP IDE Bridge" },
+        "mcpBridge.authToken": { "type": "string", "default": "", "scope": "machine", "description": "Bearer-токен, совпадающий с MCP_BRIDGE_TOKEN" }
       }
-    ]
+    }
   }
 }
