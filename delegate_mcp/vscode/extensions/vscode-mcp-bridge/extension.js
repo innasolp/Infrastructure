@@ -229,7 +229,7 @@ function activate(context) {
       if (activeTask?.task_id === task.task_id) activeTask = null;
       vscode.window.showInformationMessage(t("ui.result_sent"));
     } catch (error) {
-      if (error.status === 404 || error.status === 409) {
+      if (error.status === 409) {
         if (activeTask?.task_id === task.task_id) activeTask = null;
         vscode.window.showErrorMessage(t("ui.result_rejected", { error: error.message }));
       } else {
