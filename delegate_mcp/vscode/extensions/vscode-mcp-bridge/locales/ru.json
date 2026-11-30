@@ -1,0 +1,42 @@
+{
+  "status": {
+    "default_workspace_name": "Безымянное окно",
+    "no_workspace_name": "Окно без workspace",
+    "agent_installed_activated": "установлено и активировано",
+    "agent_installed_not_activated": "установлено, но не активировано",
+    "agent_not_installed": "Расширение '{extension_id}' не установлено"
+  },
+  "ui": {
+    "no_focus_command": "Для этого агента не настроена команда переключения на чат.",
+    "auto_paste_disabled": "Автоматическая вставка отключена в настройках.",
+    "paste_failed": "Не удалось автоматически вставить текст: {error}",
+    "focus_failed": "Не удалось переключиться в чат: {error}",
+    "mark_running_action": "Отметить запуск",
+    "pasted_ok": "Чат исполнителя открыт, промпт вставлен. Проверьте текст и нажмите Enter для отправки.",
+    "pasted_to_clipboard": "Промпт скопирован в буфер обмена. {reason} Переключитесь в чат и нажмите {shortcut} вручную.",
+    "task_ready_notice": "Задача для {agent_name}: {paste_message} После выполнения скопируйте ответ и нажмите Ctrl+Alt+M.",
+    "marked_running": "Задача отмечена как выполняющаяся.",
+    "status_update_failed": "Не удалось обновить статус: {error}",
+    "no_active_task_from_mcp": "Нет активной задачи от MCP-делегатора.",
+    "clipboard_empty": "Буфер обмена пуст.",
+    "result_sent": "Ответ отправлен обратно в MCP.",
+    "result_rejected": "Сервер не принял результат: {error}",
+    "result_send_failed": "Ответ не отправлен; задача сохранена для повтора: {error}",
+    "no_active_task": "Нет активной задачи.",
+    "no_active_task_for_paste": "Нет активной задачи для вставки.",
+    "prompt_pasted": "Промпт вставлен в чат. Проверьте его и нажмите Enter.",
+    "prompt_copied_manual": "Промпт скопирован. {reason} Вставьте его вручную через {shortcut}.",
+    "focus_failed_clipboard_kept": "Не удалось переключиться в чат: {error}. Промпт оставлен в буфере обмена.",
+    "client_id_copied": "client_id скопирован: {client_id}"
+  },
+  "logs": {
+    "heartbeat": "MCP IDE Bridge: пульс:",
+    "polling": "MCP IDE Bridge: опрос:"
+  },
+  "install": {
+    "source_file_not_found": "Не найден исходный файл: {path}",
+    "locales_missing": "Не найдены файлы локализации: {path}",
+    "install_failed": "VS Code не смог установить расширение (exit code {code})",
+    "installed": "MCP IDE Bridge 0.3.0 установлен. Перезапустите окна VS Code."
+  }
+}

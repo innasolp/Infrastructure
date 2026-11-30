@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "model-delegator": {
+      "command": "C:\\Users\\YOUR_USERNAME\\mcp-servers\\delegator\\.venv\\Scripts\\python.exe",
+      "args": [
+        "-c",
+        "import runpy, sys; from pathlib import Path; server_dir = Path.home() / 'mcp-servers' / 'delegator'; sys.path.insert(0, str(server_dir)); runpy.run_path(str(server_dir / 'delegator_mcp.py'), run_name='__main__')"
+      ],
+      "env": {
+        "DELEGATOR_LANG": "en",
+        "MCP_BRIDGE_TOKEN": "<insert-your-generated-token>"
+      }
+    }
+  }
+}

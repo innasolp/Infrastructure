@@ -1,0 +1,42 @@
+{
+  "status": {
+    "default_workspace_name": "Unnamed window",
+    "no_workspace_name": "Window without workspace",
+    "agent_installed_activated": "installed and activated",
+    "agent_installed_not_activated": "installed but not activated",
+    "agent_not_installed": "Extension '{extension_id}' is not installed"
+  },
+  "ui": {
+    "no_focus_command": "No chat focus command is configured for this agent.",
+    "auto_paste_disabled": "Automatic paste is disabled in settings.",
+    "paste_failed": "Failed to paste text automatically: {error}",
+    "focus_failed": "Failed to switch to the chat: {error}",
+    "mark_running_action": "Mark as running",
+    "pasted_ok": "Executor chat is open, prompt pasted. Review the text and press Enter to send.",
+    "pasted_to_clipboard": "Prompt copied to clipboard. {reason} Switch to the chat and press {shortcut} manually.",
+    "task_ready_notice": "Task for {agent_name}: {paste_message} After it finishes, copy the response and press Ctrl+Alt+M.",
+    "marked_running": "Task marked as running.",
+    "status_update_failed": "Failed to update status: {error}",
+    "no_active_task_from_mcp": "No active task from the MCP delegator.",
+    "clipboard_empty": "Clipboard is empty.",
+    "result_sent": "Response sent back to MCP.",
+    "result_rejected": "The server did not accept the result: {error}",
+    "result_send_failed": "Response not sent; task kept for retry: {error}",
+    "no_active_task": "No active task.",
+    "no_active_task_for_paste": "No active task to paste.",
+    "prompt_pasted": "Prompt pasted into the chat. Review it and press Enter.",
+    "prompt_copied_manual": "Prompt copied. {reason} Paste it manually with {shortcut}.",
+    "focus_failed_clipboard_kept": "Failed to switch to the chat: {error}. The prompt was left in the clipboard.",
+    "client_id_copied": "client_id copied: {client_id}"
+  },
+  "logs": {
+    "heartbeat": "MCP IDE Bridge heartbeat:",
+    "polling": "MCP IDE Bridge polling:"
+  },
+  "install": {
+    "source_file_not_found": "Source file not found: {path}",
+    "locales_missing": "Localization files not found: {path}",
+    "install_failed": "VS Code could not install the extension (exit code {code})",
+    "installed": "MCP IDE Bridge 0.3.0 installed. Restart VS Code windows."
+  }
+}

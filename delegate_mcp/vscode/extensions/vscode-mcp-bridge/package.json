@@ -1,0 +1,87 @@
+{
+  "name": "mcp-ide-bridge",
+  "displayName": "MCP IDE Bridge",
+  "publisher": "local",
+  "version": "0.3.0",
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "mcpBridge.sendResult",
+        "title": "MCP Bridge: Send Result from Clipboard"
+      },
+      {
+        "command": "mcpBridge.markRunning",
+        "title": "MCP Bridge: Mark Task as Running"
+      },
+      {
+        "command": "mcpBridge.focusAndPastePrompt",
+        "title": "MCP Bridge: Focus Chat and Paste Prompt"
+      },
+      {
+        "command": "mcpBridge.showClientId",
+        "title": "MCP Bridge: Show client_id"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "mcpBridge.sendResult",
+        "key": "ctrl+alt+m"
+      },
+      {
+        "command": "mcpBridge.markRunning",
+        "key": "ctrl+alt+r"
+      }
+    ],
+    "configuration": {
+      "title": "MCP IDE Bridge",
+      "properties": {
+        "mcpBridge.url": {
+          "type": "string",
+          "default": "http://127.0.0.1:8765",
+          "scope": "machine",
+          "description": "URL of the local MCP IDE Bridge"
+        },
+        "mcpBridge.authToken": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Bearer token matching MCP_BRIDGE_TOKEN"
+        },
+        "mcpBridge.pasteAfterFocus": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically paste the prompt after switching to the executor chat; does not send the message"
+        },
+        "mcpBridge.focusDelayMs": {
+          "type": "number",
+          "default": 500,
+          "minimum": 150,
+          "maximum": 5000,
+          "description": "Delay after focusing the chat and before pasting the prompt"
+        },
+        "mcpBridge.agentFocusCommands": {
+          "type": "object",
+          "default": {},
+          "description": "VS Code commands used to focus the chat by agent_id when vscode_focus_command is not set"
+        },
+        "mcpBridge.language": {
+          "type": "string",
+          "default": "",
+          "description": "Extension message language (ru, en). Leave empty to use the VS Code display language"
+        }
+      }
+    }
+  }
+}
