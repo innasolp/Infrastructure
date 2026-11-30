@@ -203,10 +203,6 @@ async def _handle_task_status(request: web.Request) -> web.Response:
     task["updated_at"] = time.time()
     if data.get("message"):
         task["message"] = str(data["message"])[:1000]
-    if new_status == "failed":
-        future = _ide_pending_futures.get(task_id)
-        if future and not future.done():
-            future.set_exception(RuntimeError(task.get("message", "Task failed")))
     return web.json_response({"ok": True, "status": new_status})
 
 

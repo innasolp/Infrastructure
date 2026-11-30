@@ -1,5 +1,8 @@
 const vscode = require("vscode");
 const crypto = require("crypto");
+const { execFile } = require("child_process");
+const { promisify } = require("util");
+const execFileAsync = promisify(execFile);
 
 let clientId = null;
 let workspaceId = "no-workspace";
@@ -15,6 +18,9 @@ function bridgeConfig() {
   return {
     url: (cfg.get("url", "http://127.0.0.1:8765") || "").replace(/\/$/, ""),
     token: cfg.get("authToken", "") || "",
+    pasteAfterFocus: cfg.get("pasteAfterFocus", true),
+    focusDelayMs: cfg.get("focusDelayMs", 500),
+    agentFocusCommands: cfg.get("agentFocusCommands", {}),
   };
 }
 
@@ -45,9 +51,6 @@ async function sendHeartbeat() {
   if (heartbeatRunning || stopped) return;
   heartbeatRunning = true;
   try {
-    const identity = getWorkspaceIdentity();
-    workspaceId = identity.id;
-    workspaceName = identity.name;
     const spec = await fetchJson("/ide-agents", { signal: AbortSignal.timeout(5000) });
     const agents = {};
     for (const item of spec.agents || []) {
@@ -87,29 +90,60 @@ async function reportTaskStatus(task, status, message = "") {
   });
 }
 
-const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled", "timeout"]);
 
-async function reconcileTask() {
-  if (!activeTask) return;
+function resolveFocusCommand(task) {
+  if (task.vscode_focus_command) return task.vscode_focus_command;
+  const commands = bridgeConfig().agentFocusCommands || {};
+  return commands[task.agent_id] || "";
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Sends Ctrl+V / Cmd+V to the currently focused VS Code chat input.
+// This deliberately does not send Enter: the user reviews and submits the prompt.
+async function simulatePasteShortcut() {
+  if (process.platform === "win32") {
+    await execFileAsync("powershell.exe", [
+      "-NoProfile", "-NonInteractive", "-Command",
+      "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^v')",
+    ], { timeout: 5000, windowsHide: true });
+    return;
+  }
+  if (process.platform === "darwin") {
+    await execFileAsync("osascript", [
+      "-e", 'tell application "System Events" to keystroke "v" using {command down}',
+    ], { timeout: 5000 });
+    return;
+  }
+  await execFileAsync("xdotool", ["key", "--clearmodifiers", "ctrl+v"], { timeout: 5000 });
+}
+
+async function focusAndPasteTask(task) {
+  const focusCommand = resolveFocusCommand(task);
+  if (!focusCommand) {
+    return { pasted: false, reason: "Для этого агента не настроена команда переключения на чат." };
+  }
+
+  await vscode.commands.executeCommand(focusCommand);
+  await delay(Math.max(150, Math.min(Number(bridgeConfig().focusDelayMs) || 500, 5000)));
+
+  if (!bridgeConfig().pasteAfterFocus) {
+    return { pasted: false, reason: "Автоматическая вставка отключена в настройках." };
+  }
+
   try {
-    const res = await fetchJson("/task-status", {
-      method: "POST",
-      body: JSON.stringify({ task_id: activeTask.task_id, client_id: clientId }),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (res.status && TERMINAL_STATUSES.has(res.status)) {
-      if (activeTask && activeTask.task_id === res.task_id) activeTask = null;
-    }
-  } catch {
-    // Connection failure — retain activeTask for retry.
+    await simulatePasteShortcut();
+    return { pasted: true };
+  } catch (error) {
+    return { pasted: false, reason: `Не удалось автоматически вставить текст: ${error.message}` };
   }
 }
 
 async function pollTasks() {
   while (!stopped) {
     if (activeTask) {
-      await reconcileTask();
-      if (!activeTask) continue;
       await new Promise((resolve) => setTimeout(resolve, 1000));
       continue;
     }
@@ -121,18 +155,23 @@ async function pollTasks() {
       activeTask = data.task;
       const task = activeTask;
       await vscode.env.clipboard.writeText(task.prompt);
-      if (task.vscode_focus_command) {
-        try { await vscode.commands.executeCommand(task.vscode_focus_command); }
-        catch (error) { console.warn("Не удалось открыть чат исполнителя:", error.message); }
+      let pasteResult;
+      try {
+        pasteResult = await focusAndPasteTask(task);
+      } catch (error) {
+        pasteResult = { pasted: false, reason: `Не удалось переключиться в чат: ${error.message}` };
       }
       const action = "Отметить запуск";
+      const pasteMessage = pasteResult.pasted
+        ? "Чат исполнителя открыт, промпт вставлен. Проверьте текст и нажмите Enter для отправки."
+        : `Промпт скопирован в буфер обмена. ${pasteResult.reason} Переключитесь в чат и нажмите Ctrl+V вручную.`;
       vscode.window.showInformationMessage(
-        `Задача для ${task.agent_name} скопирована. Вставьте её в чат (Ctrl+V), отправьте агенту, затем нажмите Ctrl+Alt+R. После ответа скопируйте его и нажмите Ctrl+Alt+M.`,
+        `Задача для ${task.agent_name}: ${pasteMessage} После выполнения скопируйте ответ и нажмите Ctrl+Alt+M.`,
         action,
       ).then(async (choice) => {
-        if (choice === action && task && task.task_id === activeTask?.task_id) {
+        if (choice === action && activeTask) {
           try {
-            await reportTaskStatus(task, "running");
+            await reportTaskStatus(activeTask, "running");
             vscode.window.showInformationMessage("Задача отмечена как выполняющаяся.");
           } catch (error) {
             vscode.window.showErrorMessage(`Не удалось обновить статус: ${error.message}`);
@@ -197,12 +236,28 @@ function activate(context) {
     }
   });
 
+  const pastePrompt = vscode.commands.registerCommand("mcpBridge.focusAndPastePrompt", async () => {
+    if (!activeTask) {
+      vscode.window.showWarningMessage("Нет активной задачи для вставки.");
+      return;
+    }
+    await vscode.env.clipboard.writeText(activeTask.prompt);
+    try {
+      const result = await focusAndPasteTask(activeTask);
+      vscode.window.showInformationMessage(result.pasted
+        ? "Промпт вставлен в чат. Проверьте его и нажмите Enter."
+        : `Промпт скопирован. ${result.reason} Вставьте его вручную через Ctrl+V.`);
+    } catch (error) {
+      vscode.window.showErrorMessage(`Не удалось переключиться в чат: ${error.message}. Промпт оставлен в буфере обмена.`);
+    }
+  });
+
   const showClient = vscode.commands.registerCommand("mcpBridge.showClientId", async () => {
     await vscode.env.clipboard.writeText(clientId);
     vscode.window.showInformationMessage(`client_id скопирован: ${clientId}`);
   });
 
-  context.subscriptions.push(sendResult, markRunning, showClient, {
+  context.subscriptions.push(sendResult, markRunning, pastePrompt, showClient, {
     dispose: () => {
       stopped = true;
       if (heartbeatTimer) clearInterval(heartbeatTimer);

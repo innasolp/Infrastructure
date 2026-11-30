@@ -3,8 +3,8 @@
 ## Что входит
 
 - `delegator_mcp.py` — MCP-сервер с маршрутизацией по `client_id`, heartbeat по окнам VS Code, статусами задач и async MCP tools.
-- `extension.js`, `package.json` — расширение MCP IDE Bridge 0.2.0.
-- `vscode/extensions/vscode-mcp-bridge/vscode_mcp_bridge_install.ps1` — сборка VSIX из исходников этой папки и установка.
+- `extension.js`, `package.json` — расширение MCP IDE Bridge 0.3.0.
+- `install.ps1` — сборка VSIX из исходников этой папки и установка.
 
 ## Установка
 
@@ -12,10 +12,9 @@
 2. Замените `delegator_mcp.py` новой версией. Оставьте рядом свой `agents.json`.
 3. Установите расширение из этой папки командой PowerShell:
 
-    ```powershell
-    Set-Location vscode\extensions\vscode-mcp-bridge
-    .\vscode_mcp_bridge_install.ps1
-    ```
+   ```powershell
+   .\install.ps1
+   ```
 
 4. Задайте один и тот же секрет в окружении MCP-сервера и настройках VS Code.
 
@@ -28,7 +27,9 @@
    В VS Code Settings JSON добавьте:
 
    ```json
-   "mcpBridge.authToken": "та-же-длинная-случайная-строка"
+   "mcpBridge.authToken": "та-же-длинная-случайная-строка",
+   "mcpBridge.pasteAfterFocus": true,
+   "mcpBridge.focusDelayMs": 700
    ```
 
    Если токен не задан на стороне MCP, сервер оставляет loopback HTTP API без авторизации для совместимости, но для постоянной работы это не рекомендуется.

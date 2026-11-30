@@ -2,26 +2,79 @@
   "name": "mcp-ide-bridge",
   "displayName": "MCP IDE Bridge",
   "publisher": "local",
-  "version": "0.2.0",
-  "engines": { "vscode": "^1.80.0" },
-  "capabilities": { "untrustedWorkspaces": { "supported": true } },
-  "activationEvents": ["onStartupFinished"],
+  "version": "0.3.0",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./extension.js",
   "contributes": {
     "commands": [
-      { "command": "mcpBridge.sendResult", "title": "MCP Bridge: Отправить ответ из буфера обмена" },
-      { "command": "mcpBridge.markRunning", "title": "MCP Bridge: Отметить задачу как выполняющуюся" },
-      { "command": "mcpBridge.showClientId", "title": "MCP Bridge: Показать client_id" }
+      {
+        "command": "mcpBridge.sendResult",
+        "title": "MCP Bridge: Отправить ответ из буфера обмена"
+      },
+      {
+        "command": "mcpBridge.markRunning",
+        "title": "MCP Bridge: Отметить задачу как выполняющуюся"
+      },
+      {
+        "command": "mcpBridge.focusAndPastePrompt",
+        "title": "MCP Bridge: Переключиться в чат и вставить промпт"
+      },
+      {
+        "command": "mcpBridge.showClientId",
+        "title": "MCP Bridge: Показать client_id"
+      }
     ],
     "keybindings": [
-      { "command": "mcpBridge.sendResult", "key": "ctrl+alt+m" },
-      { "command": "mcpBridge.markRunning", "key": "ctrl+alt+r" }
+      {
+        "command": "mcpBridge.sendResult",
+        "key": "ctrl+alt+m"
+      },
+      {
+        "command": "mcpBridge.markRunning",
+        "key": "ctrl+alt+r"
+      }
     ],
     "configuration": {
       "title": "MCP IDE Bridge",
       "properties": {
-        "mcpBridge.url": { "type": "string", "default": "http://127.0.0.1:8765", "scope": "machine", "description": "URL локального MCP IDE Bridge" },
-        "mcpBridge.authToken": { "type": "string", "default": "", "scope": "machine", "description": "Bearer-токен, совпадающий с MCP_BRIDGE_TOKEN" }
+        "mcpBridge.url": {
+          "type": "string",
+          "default": "http://127.0.0.1:8765",
+          "description": "URL локального MCP IDE Bridge"
+        },
+        "mcpBridge.authToken": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Bearer-токен, совпадающий с MCP_BRIDGE_TOKEN"
+        },
+        "mcpBridge.pasteAfterFocus": {
+          "type": "boolean",
+          "default": true,
+          "description": "Автоматически вставлять промпт после переключения в чат исполнителя; не отправляет сообщение"
+        },
+        "mcpBridge.focusDelayMs": {
+          "type": "number",
+          "default": 500,
+          "minimum": 150,
+          "maximum": 5000,
+          "description": "Задержка после переключения в чат перед вставкой промпта"
+        },
+        "mcpBridge.agentFocusCommands": {
+          "type": "object",
+          "default": {},
+          "description": "Команды VS Code для фокусировки чата по agent_id, если vscode_focus_command не задан"
+        }
       }
     }
   }
