@@ -5,7 +5,11 @@
       "args": [
         "-c",
         "import os, runpy; runpy.run_path(os.path.expanduser('~/mcp-servers/delegator/delegator_mcp.py'), run_name='__main__')"
-      ]
+      ],
+      "env": {
+        "DELEGATOR_LANG": "en",
+        "MCP_BRIDGE_TOKEN": "<insert-your-generated-token>"
+      }
     }
   }
 }

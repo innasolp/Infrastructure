@@ -16,6 +16,8 @@ from aiohttp import web
 from mcp.server.fastmcp import FastMCP
 from openai import AsyncOpenAI
 
+from i18n import init_i18n, t
+
 logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                     format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("delegator-mcp")
@@ -25,20 +27,23 @@ _raw_cfg_path = os.environ.get("AGENTS_CONFIG_PATH")
 CONFIG_PATH = (Path(os.path.expanduser(os.path.expandvars(_raw_cfg_path)))
                if _raw_cfg_path else DEFAULT_CONFIG_PATH)
 
-ARCHITECT_SYSTEM_PROMPT = """Ты — инженер-архитектор промптов. Подготовь минимально достаточное, однозначное техническое задание для более слабой модели или IDE-агента.
 
-Правила:
-1. Не придумывай отсутствующие требования, файлы, типы и API. Неизвестное явно обозначай.
-2. Используй предоставленный контекст проекта и называй конкретные файлы/типы/методы только если они известны.
-3. Разбей нетривиальную работу на проверяемые последовательные шаги.
-4. Укажи ограничения, важные граничные случаи и критерии приёмки.
-5. Не раздувай промпт повторениями. Верни только готовое задание."""
+def _bootstrap_locale() -> None:
+    cfg_lang = None
+    if CONFIG_PATH.exists():
+        try:
+            with CONFIG_PATH.open("r", encoding="utf-8") as f:
+                cfg_lang = json.load(f).get("language")
+        except Exception:
+            pass
+    init_i18n(cfg_lang)
 
-DEFAULT_WORKER_SYSTEM_PROMPT = (
-    "Ты — точный инженер-исполнитель. Следуй заданию и ограничениям. "
-    "Не утверждай, что запускал тесты или изменял файлы, если этого не делал. "
-    "Если контекста недостаточно, перечисли конкретные блокирующие вопросы."
-)
+
+_bootstrap_locale()
+
+ARCHITECT_SYSTEM_PROMPT = t("prompts.architect_system")
+
+DEFAULT_WORKER_SYSTEM_PROMPT = t("prompts.worker_system_default")
 
 _strong_client: Optional[AsyncOpenAI] = None
 _openai_clients_cache: dict[tuple[str, str, str], AsyncOpenAI] = {}
@@ -56,14 +61,14 @@ _bridge_error: Optional[str] = None
 
 def _load_config() -> dict[str, Any]:
     if not CONFIG_PATH.exists():
-        raise FileNotFoundError(f"Не найден {CONFIG_PATH}. Положите agents.json рядом или задайте AGENTS_CONFIG_PATH.")
+        raise FileNotFoundError(t("errors.config_not_found", path=CONFIG_PATH))
     with CONFIG_PATH.open("r", encoding="utf-8") as f:
         data = json.load(f)
     if not isinstance(data.get("agents"), list) or not data["agents"]:
-        raise ValueError("В agents.json должен быть непустой список 'agents'.")
+        raise ValueError(t("errors.config_invalid_agents", path=CONFIG_PATH.name))
     ids = [a.get("id") for a in data["agents"]]
     if any(not x for x in ids) or len(ids) != len(set(ids)):
-        raise ValueError("Каждый агент должен иметь уникальный непустой id.")
+        raise ValueError(t("errors.config_duplicate_ids"))
     return data
 
 
@@ -72,7 +77,7 @@ def _get_agent_cfg(agent_id: Optional[str]) -> dict[str, Any]:
     by_id = {a["id"]: a for a in config["agents"]}
     target_id = agent_id or config.get("default_agent_id") or config["agents"][0]["id"]
     if target_id not in by_id:
-        raise ValueError(f"Агент '{target_id}' не найден. Доступные agent_id: {', '.join(by_id)}")
+        raise ValueError(t("errors.agent_not_found", target_id=target_id, available=", ".join(by_id)))
     return by_id[target_id]
 
 
@@ -82,7 +87,7 @@ def _get_strong_client() -> tuple[AsyncOpenAI, str]:
                                 os.environ.get("STRONG_BASE_URL"),
                                 os.environ.get("STRONG_MODEL"))
     if not api_key or not base_url or not model:
-        raise ValueError("Для expand_and_execute задайте STRONG_API_KEY, STRONG_BASE_URL и STRONG_MODEL.")
+        raise ValueError(t("errors.strong_env_missing"))
     if _strong_client is None:
         _strong_client = AsyncOpenAI(api_key=api_key, base_url=base_url)
     return _strong_client, model
@@ -95,7 +100,7 @@ def _get_openai_client(agent_cfg: dict[str, Any]) -> AsyncOpenAI:
     api_key = (os.environ.get(api_key_env) if api_key_env else None) or agent_cfg.get("default_api_key", "")
     project = os.environ.get(folder_env) if folder_env else None
     if not api_key:
-        raise ValueError(f"Не задан API key для агента '{agent_cfg['id']}' (переменная {api_key_env!r}).")
+        raise ValueError(t("errors.api_key_missing", api_key_env=api_key_env, agent_id=agent_cfg['id']))
     key = (base_url, api_key, project or "")
     if key not in _openai_clients_cache:
         _openai_clients_cache[key] = AsyncOpenAI(api_key=api_key, base_url=base_url, project=project)
@@ -126,9 +131,9 @@ async def _read_json(request: web.Request) -> dict[str, Any]:
     try:
         value = await request.json()
     except (json.JSONDecodeError, UnicodeDecodeError, aiohttp.ContentTypeError):
-        raise web.HTTPBadRequest(text="Invalid JSON")
+        raise web.HTTPBadRequest(text=t("errors.invalid_json"))
     if not isinstance(value, dict):
-        raise web.HTTPBadRequest(text="JSON body must be an object")
+        raise web.HTTPBadRequest(text=t("errors.json_body_object"))
     return value
 
 
@@ -148,14 +153,14 @@ async def _handle_heartbeat(request: web.Request) -> web.Response:
     data = await _read_json(request)
     client_id = str(data.get("client_id", "")).strip()
     if not client_id or len(client_id) > 128:
-        return _json_error("client_id is required (max 128 chars)")
+        return _json_error(t("errors.client_id_required", max_len=128))
     agents = data.get("agents", {})
     if not isinstance(agents, dict):
-        return _json_error("agents must be an object")
+        return _json_error(t("errors.agents_must_be_object"))
     _ide_clients[client_id] = {
         "client_id": client_id,
         "workspace_id": str(data.get("workspace_id", ""))[:128],
-        "workspace_name": str(data.get("workspace_name", "Безымянное окно"))[:200],
+        "workspace_name": str(data.get("workspace_name", t("status.default_workspace_name")))[:200],
         "last_seen": time.monotonic(),
         "agents": agents,
     }
@@ -166,7 +171,7 @@ async def _handle_heartbeat(request: web.Request) -> web.Response:
 async def _handle_next_task(request: web.Request) -> web.Response:
     client_id = request.query.get("client_id", "").strip()
     if not client_id or client_id not in _ide_clients:
-        return _json_error("Unknown client_id; send heartbeat first", 404)
+        return _json_error(t("errors.unknown_client_id"), 404)
     queue = _ide_queues.setdefault(client_id, asyncio.Queue())
     try:
         while True:
@@ -193,12 +198,12 @@ async def _handle_task_status(request: web.Request) -> web.Response:
     new_status = str(data.get("status", ""))
     task = _ide_tasks.get(task_id)
     if not task:
-        return _json_error("Unknown task_id", 404)
+        return _json_error(t("errors.unknown_task_id"), 404)
     if task["client_id"] != client_id:
-        return _json_error("Task belongs to another client", 403)
+        return _json_error(t("errors.task_other_client"), 403)
     allowed = {"claimed": {"running", "failed"}, "running": {"failed"}}
     if new_status not in allowed.get(task["status"], set()):
-        return _json_error(f"Invalid status transition: {task['status']} -> {new_status}", 409)
+        return _json_error(t("errors.invalid_status_transition", from_status=task['status'], to_status=new_status), 409)
     task["status"] = new_status
     task["updated_at"] = time.time()
     if data.get("message"):
@@ -212,11 +217,11 @@ async def _handle_task_result(request: web.Request) -> web.Response:
     client_id = str(data.get("client_id", ""))
     task = _ide_tasks.get(task_id)
     if not task:
-        return _json_error("Unknown or expired task_id", 404)
+        return _json_error(t("errors.unknown_or_expired_task_id"), 404)
     if task["client_id"] != client_id:
-        return _json_error("Task belongs to another client", 403)
+        return _json_error(t("errors.task_other_client"), 403)
     if task["status"] not in ("claimed", "running"):
-        return _json_error(f"Task is not accepting a result (status={task['status']})", 409)
+        return _json_error(t("errors.task_not_accepting_result", status=task['status']), 409)
     result = str(data.get("result", ""))
     error = data.get("error")
     task["updated_at"] = task["completed_at"] = time.time()
@@ -237,7 +242,7 @@ async def _handle_cancel_task(request: web.Request) -> web.Response:
     task_id = str(data.get("task_id", ""))
     task = _ide_tasks.get(task_id)
     if not task:
-        return _json_error("Unknown task_id", 404)
+        return _json_error(t("errors.unknown_task_id"), 404)
     if task["status"] in ("completed", "failed", "cancelled", "timeout"):
         return web.json_response({"ok": True, "status": task["status"]})
     task["status"] = "cancelled"
@@ -256,9 +261,9 @@ async def _start_ide_bridge() -> Optional[web.AppRunner]:
         host = bridge_cfg.get("host", host)
         port = int(bridge_cfg.get("port", port))
     except Exception as exc:
-        logger.warning("Не удалось прочитать настройки bridge: %s", exc)
+        logger.warning(t("status.log_bridge_config_read_failed", exc=exc))
     if host not in ("127.0.0.1", "localhost", "::1"):
-        raise RuntimeError("IDE bridge должен слушать только loopback-интерфейс")
+        raise RuntimeError(t("errors.bridge_not_loopback"))
     app = web.Application(middlewares=[_auth_middleware], client_max_size=2 * 1024 * 1024)
     app.router.add_get("/ide-agents", _handle_ide_agents_spec)
     app.router.add_post("/heartbeat", _handle_heartbeat)
@@ -272,12 +277,12 @@ async def _start_ide_bridge() -> Optional[web.AppRunner]:
         await web.TCPSite(runner, host=host, port=port).start()
         _bridge_running, _bridge_error = True, None
         if not _bridge_token():
-            logger.warning("MCP_BRIDGE_TOKEN не задан: HTTP bridge работает без bearer-аутентификации")
-        logger.info("IDE bridge запущен на http://%s:%s", host, port)
+            logger.warning(t("status.log_bridge_no_token"))
+        logger.info(t("status.log_bridge_started", host=host, port=port))
         return runner
     except OSError as exc:
         _bridge_running = False
-        _bridge_error = f"не удалось занять {host}:{port}: {exc}"
+        _bridge_error = t("status.bridge_port_busy", host=host, port=port, exc=exc)
         logger.error(_bridge_error)
         await runner.cleanup()
         return None
@@ -323,22 +328,22 @@ def _select_client(agent_id: str, client_id: Optional[str] = None,
     if client_id:
         match = next((c for c in clients if c["client_id"] == client_id), None)
         if not match:
-            raise RuntimeError(f"client_id '{client_id}' не подключён, неактивен или не имеет агента '{agent_id}'. Вызови get_ide_clients().")
+            raise RuntimeError(t("errors.client_not_connected", client_id=client_id, agent_id=agent_id))
         return match
     if len(clients) == 1:
         return clients[0]
     if not clients:
-        raise RuntimeError(f"Нет подключённого VS Code-клиента с агентом '{agent_id}'. Проверь mcp-ide-bridge и heartbeat.")
+        raise RuntimeError(t("errors.no_ide_client", agent_id=agent_id))
     choices = [{"client_id": c["client_id"], "workspace_name": c["workspace_name"],
                 "workspace_id": c["workspace_id"]} for c in clients]
-    raise RuntimeError("Найдено несколько подходящих окон VS Code. Повтори вызов с client_id из списка: " + json.dumps(choices, ensure_ascii=False))
+    raise RuntimeError(t("errors.multiple_clients", choices=json.dumps(choices, ensure_ascii=False)))
 
 
 async def _run_via_ide_bridge(agent_cfg: dict[str, Any], prompt: str,
                               client_id: Optional[str] = None,
                               workspace_id: Optional[str] = None) -> str:
     if not _bridge_running:
-        raise RuntimeError(f"IDE bridge недоступен: {_bridge_error or 'не запущен'}")
+        raise RuntimeError(t("errors.bridge_unavailable", reason=_bridge_error or t("status.bridge_not_running")))
     client = _select_client(agent_cfg["id"], client_id, workspace_id)
     task_id = str(uuid.uuid4())
     timeout = float(agent_cfg.get("timeout_sec", 600))
@@ -358,16 +363,16 @@ async def _run_via_ide_bridge(agent_cfg: dict[str, Any], prompt: str,
     if queue.qsize() > 100:
         _ide_pending_futures.pop(task_id, None)
         _ide_tasks.pop(task_id, None)
-        raise RuntimeError("Очередь выбранного VS Code-клиента переполнена (лимит 100 задач).")
+        raise RuntimeError(t("errors.queue_full", limit=100))
     await queue.put(task_id)
-    logger.info("Задача %s поставлена в очередь для %s (%s)", task_id, agent_cfg["id"], client["client_id"])
+    logger.info(t("status.log_task_queued", task_id=task_id, agent_id=agent_cfg["id"], client_id=client["client_id"]))
     try:
         return await asyncio.wait_for(future, timeout=timeout)
     except asyncio.TimeoutError:
         if task["status"] not in ("completed", "failed"):
             task["status"] = "timeout"
             task["updated_at"] = time.time()
-        raise TimeoutError(f"Агент '{agent_cfg['id']}' не вернул ответ за {timeout}с. task_id={task_id}")
+        raise TimeoutError(t("errors.ide_timeout_task", agent_id=agent_cfg['id'], timeout=timeout, task_id=task_id))
     finally:
         _ide_pending_futures.pop(task_id, None)
 
@@ -406,11 +411,11 @@ async def _run_via_cli(agent_cfg: dict[str, Any], prompt: str) -> str:
     except asyncio.TimeoutError:
         proc.kill()
         await proc.communicate()
-        raise TimeoutError(f"CLI-агент '{agent_cfg['id']}' превысил таймаут {timeout}с")
+        raise TimeoutError(t("errors.cli_timeout", agent_id=agent_cfg['id'], timeout=timeout))
     out = stdout.decode("utf-8", errors="replace").strip()
     err = stderr.decode("utf-8", errors="replace").strip()
     if proc.returncode != 0:
-        raise RuntimeError(f"CLI-агент '{agent_cfg['id']}' завершился с кодом {proc.returncode}: {err or out}")
+        raise RuntimeError(t("errors.cli_exit_error", agent_id=agent_cfg['id'], code=proc.returncode, details=err or out))
     return out
 
 
@@ -419,7 +424,7 @@ async def _dispatch_to_agent(prompt: str, agent_id: Optional[str],
                              workspace_id: Optional[str] = None) -> tuple[dict[str, Any], str]:
     cfg = _get_agent_cfg(agent_id)
     transport = cfg.get("transport", "ide_bridge")
-    logger.info("Делегирование агенту '%s' (transport=%s)", cfg["id"], transport)
+    logger.info(t("status.log_delegating", agent_id=cfg["id"], transport=transport))
     if transport == "ide_bridge":
         result = await _run_via_ide_bridge(cfg, prompt, client_id, workspace_id)
     elif transport == "openai":
@@ -427,7 +432,7 @@ async def _dispatch_to_agent(prompt: str, agent_id: Optional[str],
     elif transport == "cli":
         result = await _run_via_cli(cfg, prompt)
     else:
-        raise ValueError(f"Неизвестный transport '{transport}' у агента '{cfg['id']}'")
+        raise ValueError(t("errors.unknown_agent_transport", transport=transport, agent_id=cfg['id']))
     return cfg, result
 
 
@@ -435,9 +440,9 @@ async def _check_http_reachable(url: str, timeout: float = 3.0) -> tuple[bool, s
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session:
             async with session.head(url, allow_redirects=False) as response:
-                return response.status < 500, f"HTTP {response.status}"
+                return response.status < 500, t("status.http_status", status=response.status)
     except Exception as exc:
-        return False, f"нет связи с {url}: {type(exc).__name__}"
+        return False, t("status.http_unreachable", url=url, exc_type=type(exc).__name__)
 
 
 async def _ping_openai_agent(cfg: dict[str, Any], timeout: float) -> dict[str, Any]:
@@ -453,12 +458,12 @@ async def _ping_cli_agent(cfg: dict[str, Any]) -> dict[str, Any]:
     started = time.monotonic()
     command = cfg.get("command", "")
     if not command or not shutil.which(command):
-        return {"available": False, "latency_ms": None, "reason": f"команда '{command}' не найдена в PATH"}
+        return {"available": False, "latency_ms": None, "reason": t("status.cli_not_found", cmd=command)}
     cfg_dir_raw = cfg.get("config_dir")
     if cfg_dir_raw:
         cfg_dir = Path(os.path.expanduser(os.path.expandvars(cfg_dir_raw)))
         if not cfg_dir.exists():
-            return {"available": False, "latency_ms": None, "reason": f"каталог {cfg_dir} не найден"}
+            return {"available": False, "latency_ms": None, "reason": t("status.cli_config_missing", cfg_dir=cfg_dir)}
     if cfg.get("health_url"):
         ok, reason = await _check_http_reachable(cfg["health_url"])
         return {"available": ok, "latency_ms": round((time.monotonic()-started)*1000), "reason": reason}
@@ -470,11 +475,12 @@ async def _check_agent_health(cfg: dict[str, Any], config: dict[str, Any], force
     if transport == "ide_bridge":
         clients = _live_clients(cfg["id"])
         if not _bridge_running:
-            return {"available": False, "latency_ms": None, "reason": _bridge_error or "IDE bridge не запущен"}
+            return {"available": False, "latency_ms": None,
+                    "reason": _bridge_error or t("status.bridge_not_running")}
         if not clients:
-            return {"available": False, "latency_ms": None, "reason": "Нет активного VS Code-клиента с этим расширением"}
+            return {"available": False, "latency_ms": None, "reason": t("status.no_heartbeat")}
         return {"available": True, "latency_ms": 0,
-                "reason": f"доступно окон: {len(clients)}"}
+                "reason": t("status.available_windows_count", count=len(clients))}
     ttl = float(config.get("healthcheck", {}).get("cache_ttl_sec", 30))
     now = time.monotonic()
     cached = _ping_cache.get(cfg["id"])
@@ -485,7 +491,7 @@ async def _check_agent_health(cfg: dict[str, Any], config: dict[str, Any], force
     elif transport == "cli":
         status = await _ping_cli_agent(cfg)
     else:
-        status = {"available": False, "latency_ms": None, "reason": f"Неизвестный transport '{transport}'"}
+        status = {"available": False, "latency_ms": None, "reason": t("status.unknown_transport", transport=transport)}
     _ping_cache[cfg["id"]] = (now, status)
     return status
 
@@ -533,13 +539,12 @@ async def submit_task(goal: str, step_by_step_instructions: list[str],
                       workspace_id: Optional[str] = None) -> str:
     """Ставит задачу в очередь и сразу возвращает task_id. Для ide_bridge можно указать client_id."""
     cfg = _get_agent_cfg(agent_id)
-    steps = "\n".join(f"{i}. {s}" for i, s in enumerate(step_by_step_instructions, 1)) or "Не заданы"
-    rules = "\n".join(f"- {c}" for c in (constraints or [])) or "- Нет"
-    prompt = (f"ЦЕЛЬ:\n{goal}\n\nКОНТЕКСТ И ВХОДНЫЕ ДАННЫЕ:\n{context_and_inputs}\n\n"
-              f"ПОШАГОВАЯ ИНСТРУКЦИЯ:\n{steps}\n\nОГРАНИЧЕНИЯ:\n{rules}\n\n"
-              f"ФОРМАТ ОТВЕТА:\n{expected_output_format}")
+    steps = "\n".join(f"{i}. {s}" for i, s in enumerate(step_by_step_instructions, 1)) or t("prompts.no_steps")
+    rules = "\n".join(f"- {c}" for c in (constraints or [])) or f"- {t('prompts.no_constraints')}"
+    prompt = t("prompts.compiled_template_short", goal=goal, context=context_and_inputs, steps=steps,
+               rules=rules, output_format=expected_output_format)
     if cfg.get("transport", "ide_bridge") != "ide_bridge":
-        raise ValueError("submit_task сейчас поддерживает асинхронную постановку только для transport=ide_bridge")
+        raise ValueError(t("errors.submit_transport_unsupported"))
     client = _select_client(cfg["id"], client_id, workspace_id)
     task_id = str(uuid.uuid4())
     task = {"task_id": task_id, "agent_id": cfg["id"], "agent_name": cfg.get("name", cfg["id"]),
@@ -548,7 +553,7 @@ async def submit_task(goal: str, step_by_step_instructions: list[str],
             "result": None, "message": "", "vscode_focus_command": cfg.get("vscode_focus_command", "")}
     queue = _ide_queues.setdefault(client["client_id"], asyncio.Queue())
     if queue.qsize() >= 100:
-        raise RuntimeError("Очередь клиента переполнена (100 задач)")
+        raise RuntimeError(t("errors.queue_full", limit=100))
     _ide_tasks[task_id] = task
     await queue.put(task_id)
     return json.dumps({"task_id": task_id, "status": "queued", "agent_id": cfg["id"],
@@ -592,15 +597,17 @@ async def cancel_task(task_id: str) -> str:
 
 @mcp.tool()
 async def expand_and_execute(raw_prompt: str, agent_id: Optional[str] = None,
-                             context: str = "", output_format: str = "Чёткий структурированный ответ без вводных слов",
+                             context: str = "", output_format: str = "",
                              return_expanded_prompt: bool = False,
                              client_id: Optional[str] = None,
                              workspace_id: Optional[str] = None) -> str:
     """Расширяет краткий запрос через STRONG_MODEL и запускает его на исполнителе."""
+    output_format = output_format or t("prompts.default_output_format")
     cfg = _get_agent_cfg(agent_id)
     strong_client, strong_model = _get_strong_client()
-    architect_input = (f"Целевой агент: {cfg.get('name', cfg['id'])} ({cfg.get('description', '')})\n\n"
-                       f"Исходная задача:\n{raw_prompt}\n\nКонтекст:\n{context or 'Не предоставлен'}\n\nФормат вывода:\n{output_format}")
+    architect_input = t("prompts.architect_input", agent_name=cfg.get('name', cfg['id']),
+                        agent_description=cfg.get('description', ''), raw_prompt=raw_prompt,
+                        context=context or t("prompts.no_context"), output_format=output_format)
     response = await strong_client.chat.completions.create(
         model=strong_model, temperature=0.2,
         messages=[{"role": "system", "content": ARCHITECT_SYSTEM_PROMPT},
@@ -608,7 +615,7 @@ async def expand_and_execute(raw_prompt: str, agent_id: Optional[str] = None,
     detailed = response.choices[0].message.content or raw_prompt
     target, result = await _dispatch_to_agent(detailed, cfg["id"], client_id, workspace_id)
     if return_expanded_prompt:
-        return f"### Промпт для `{target['id']}`\n```text\n{detailed}\n```\n\n### Ответ агента\n{result}"
+        return t("prompts.expanded_result_wrapper", agent_id=target['id'], detailed_prompt=detailed, worker_result=result)
     return result
 
 
@@ -620,11 +627,10 @@ async def delegate_to_weak_agent(goal: str, step_by_step_instructions: list[str]
                                  client_id: Optional[str] = None,
                                  workspace_id: Optional[str] = None) -> str:
     """Синхронно делегирует подготовленное Kimi Code задание. При нескольких окнах укажи client_id."""
-    steps = "\n".join(f"{i}. {s}" for i, s in enumerate(step_by_step_instructions, 1)) or "Не заданы"
-    rules = "\n".join(f"- {c}" for c in (constraints or [])) or "- Нет"
-    prompt = (f"ЦЕЛЬ:\n{goal}\n\nКОНТЕКСТ И ВХОДНЫЕ ДАННЫЕ:\n{context_and_inputs}\n\n"
-              f"ПОШАГОВАЯ ИНСТРУКЦИЯ (выполняй строго по порядку):\n{steps}\n\n"
-              f"ОГРАНИЧЕНИЯ:\n{rules}\n\nФОРМАТ ОТВЕТА:\n{expected_output_format}")
+    steps = "\n".join(f"{i}. {s}" for i, s in enumerate(step_by_step_instructions, 1)) or t("prompts.no_steps")
+    rules = "\n".join(f"- {c}" for c in (constraints or [])) or f"- {t('prompts.no_constraints')}"
+    prompt = t("prompts.compiled_template", goal=goal, context=context_and_inputs, steps=steps,
+               rules=rules, output_format=expected_output_format)
     _, result = await _dispatch_to_agent(prompt, agent_id, client_id, workspace_id)
     return result
 

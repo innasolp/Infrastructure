@@ -11,27 +11,30 @@
   },
   "agents": [
     {
+      "language": "ru",
       "id": "gigacode",
-      "name": "GigaCode (Чат в IDE)",
-      "description": "Встроенный ассистент Сбера в VS Code для генерации функций, тестов и рефакторинга.",
+      "name": "GigaCode (IDE Chat)",
+      "description": "Sber's built-in VS Code assistant for generating functions, writing tests, and refactoring.",
       "transport": "ide_bridge",
       "extension_id": "GigaCode.gigacode-vscode",
       "vscode_focus_command": "",
       "timeout_sec": 180
     },
     {
+      "language": "ru",
       "id": "yandex-sourcecraft",
-      "name": "SourceCraft Code Assistant (Чат в IDE)",
-      "description": "Встроенный ИИ-ассистент Яндекса в VS Code для написания кода, документации и разбора ошибок.",
+      "name": "SourceCraft Code Assistant (IDE Chat)",
+      "description": "Yandex's built-in VS Code AI assistant for writing code, generating documentation, and analyzing errors.",
       "transport": "ide_bridge",
       "extension_id": "yandex-cloud.sourcecraft-code-assist",
       "vscode_focus_command": "",
       "timeout_sec": 180
     },
     {
+      "language": "ru",
       "id": "koda",
-      "name": "Koda (Чат в IDE)",
-      "description": "Кодинг-агент Koda в VS Code для пошаговой правки файлов и отладки.",
+      "name": "Koda (IDE Chat)",
+      "description": "Koda coding agent in VS Code for step-by-step file edits and debugging.",
       "transport": "ide_bridge",
       "extension_id": "Koda.koda",
       "vscode_focus_command": "",

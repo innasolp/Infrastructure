@@ -2,16 +2,8 @@ const vscode = require("vscode");
 const crypto = require("crypto");
 const { execFile } = require("child_process");
 const { promisify } = require("util");
+const { initI18n, t } = require("./i18n");
 const execFileAsync = promisify(execFile);
-
-let clientId = null;
-let workspaceId = "no-workspace";
-let workspaceName = "Безымянное окно";
-let activeTask = null;
-let stopped = false;
-let heartbeatTimer = null;
-let pollPromise = null;
-let heartbeatRunning = false;
 
 function bridgeConfig() {
   const cfg = vscode.workspace.getConfiguration("mcpBridge");
@@ -21,8 +13,20 @@ function bridgeConfig() {
     pasteAfterFocus: cfg.get("pasteAfterFocus", true),
     focusDelayMs: cfg.get("focusDelayMs", 500),
     agentFocusCommands: cfg.get("agentFocusCommands", {}),
+    language: cfg.get("language", "") || "",
   };
 }
+
+initI18n(bridgeConfig().language);
+
+let clientId = null;
+let workspaceId = "no-workspace";
+let workspaceName = t("status.default_workspace_name");
+let activeTask = null;
+let stopped = false;
+let heartbeatTimer = null;
+let pollPromise = null;
+let heartbeatRunning = false;
 
 async function fetchJson(path, options = {}) {
   const { url, token } = bridgeConfig();
@@ -40,7 +44,7 @@ async function fetchJson(path, options = {}) {
 
 function getWorkspaceIdentity() {
   const folders = vscode.workspace.workspaceFolders || [];
-  if (!folders.length) return { id: "no-workspace", name: "Окно без workspace" };
+  if (!folders.length) return { id: "no-workspace", name: t("status.no_workspace_name") };
   const uris = folders.map((f) => f.uri.toString()).sort();
   const id = crypto.createHash("sha256").update(uris.join("\n")).digest("hex").slice(0, 24);
   const name = folders.length === 1 ? folders[0].name : folders.map((f) => f.name).join(", ");
@@ -60,8 +64,9 @@ async function sendHeartbeat() {
         installed: Boolean(ext),
         activated: Boolean(ext && ext.isActive),
         latency_ms: null,
-        reason: ext ? (ext.isActive ? "installed_and_activated" : "installed_not_activated")
-          : `Расширение '${item.extension_id}' не установлено`,
+        reason: ext
+          ? (ext.isActive ? t("status.agent_installed_activated") : t("status.agent_installed_not_activated"))
+          : t("status.agent_not_installed", { extension_id: item.extension_id }),
       };
     }
     await fetchJson("/heartbeat", {
@@ -76,7 +81,7 @@ async function sendHeartbeat() {
     });
   } catch (error) {
     // Сервер может быть ещё не запущен; следующий heartbeat повторит подключение.
-    console.warn("MCP IDE Bridge heartbeat:", error.message);
+    console.warn(t("logs.heartbeat"), error.message);
   } finally {
     heartbeatRunning = false;
   }
@@ -123,21 +128,21 @@ async function simulatePasteShortcut() {
 async function focusAndPasteTask(task) {
   const focusCommand = resolveFocusCommand(task);
   if (!focusCommand) {
-    return { pasted: false, reason: "Для этого агента не настроена команда переключения на чат." };
+    return { pasted: false, reason: t("ui.no_focus_command") };
   }
 
   await vscode.commands.executeCommand(focusCommand);
   await delay(Math.max(150, Math.min(Number(bridgeConfig().focusDelayMs) || 500, 5000)));
 
   if (!bridgeConfig().pasteAfterFocus) {
-    return { pasted: false, reason: "Автоматическая вставка отключена в настройках." };
+    return { pasted: false, reason: t("ui.auto_paste_disabled") };
   }
 
   try {
     await simulatePasteShortcut();
     return { pasted: true };
   } catch (error) {
-    return { pasted: false, reason: `Не удалось автоматически вставить текст: ${error.message}` };
+    return { pasted: false, reason: t("ui.paste_failed", { error: error.message }) };
   }
 }
 
@@ -159,28 +164,28 @@ async function pollTasks() {
       try {
         pasteResult = await focusAndPasteTask(task);
       } catch (error) {
-        pasteResult = { pasted: false, reason: `Не удалось переключиться в чат: ${error.message}` };
+        pasteResult = { pasted: false, reason: t("ui.focus_failed", { error: error.message }) };
       }
-      const action = "Отметить запуск";
+      const action = t("ui.mark_running_action");
       const pasteMessage = pasteResult.pasted
-        ? "Чат исполнителя открыт, промпт вставлен. Проверьте текст и нажмите Enter для отправки."
-        : `Промпт скопирован в буфер обмена. ${pasteResult.reason} Переключитесь в чат и нажмите Ctrl+V вручную.`;
+        ? t("ui.pasted_ok")
+        : t("ui.pasted_to_clipboard", { reason: pasteResult.reason });
       vscode.window.showInformationMessage(
-        `Задача для ${task.agent_name}: ${pasteMessage} После выполнения скопируйте ответ и нажмите Ctrl+Alt+M.`,
+        t("ui.task_ready_notice", { agent_name: task.agent_name, paste_message: pasteMessage }),
         action,
       ).then(async (choice) => {
         if (choice === action && activeTask) {
           try {
             await reportTaskStatus(activeTask, "running");
-            vscode.window.showInformationMessage("Задача отмечена как выполняющаяся.");
+            vscode.window.showInformationMessage(t("ui.marked_running"));
           } catch (error) {
-            vscode.window.showErrorMessage(`Не удалось обновить статус: ${error.message}`);
+            vscode.window.showErrorMessage(t("ui.status_update_failed", { error: error.message }));
           }
         }
       });
     } catch (error) {
       if (!stopped) {
-        console.warn("MCP IDE Bridge polling:", error.message);
+        console.warn(t("logs.polling"), error.message);
         await new Promise((resolve) => setTimeout(resolve, 2500));
       }
     }
@@ -200,12 +205,12 @@ function activate(context) {
 
   const sendResult = vscode.commands.registerCommand("mcpBridge.sendResult", async () => {
     if (!activeTask) {
-      vscode.window.showWarningMessage("Нет активной задачи от MCP-делегатора.");
+      vscode.window.showWarningMessage(t("ui.no_active_task_from_mcp"));
       return;
     }
     const resultText = await vscode.env.clipboard.readText();
     if (!resultText.trim()) {
-      vscode.window.showWarningMessage("Буфер обмена пуст.");
+      vscode.window.showWarningMessage(t("ui.clipboard_empty"));
       return;
     }
     const task = activeTask;
@@ -216,45 +221,45 @@ function activate(context) {
         signal: AbortSignal.timeout(10000),
       });
       if (activeTask && activeTask.task_id === task.task_id) activeTask = null;
-      vscode.window.showInformationMessage("Ответ отправлен обратно в MCP.");
+      vscode.window.showInformationMessage(t("ui.result_sent"));
     } catch (error) {
       // Не очищаем activeTask: пользователь может повторить отправку.
-      vscode.window.showErrorMessage(`Ответ не отправлен; задача сохранена для повтора: ${error.message}`);
+      vscode.window.showErrorMessage(t("ui.result_send_failed", { error: error.message }));
     }
   });
 
   const markRunning = vscode.commands.registerCommand("mcpBridge.markRunning", async () => {
     if (!activeTask) {
-      vscode.window.showWarningMessage("Нет активной задачи.");
+      vscode.window.showWarningMessage(t("ui.no_active_task"));
       return;
     }
     try {
       await reportTaskStatus(activeTask, "running");
-      vscode.window.showInformationMessage("Задача отмечена как выполняющаяся.");
+      vscode.window.showInformationMessage(t("ui.marked_running"));
     } catch (error) {
-      vscode.window.showErrorMessage(`Не удалось обновить статус: ${error.message}`);
+      vscode.window.showErrorMessage(t("ui.status_update_failed", { error: error.message }));
     }
   });
 
   const pastePrompt = vscode.commands.registerCommand("mcpBridge.focusAndPastePrompt", async () => {
     if (!activeTask) {
-      vscode.window.showWarningMessage("Нет активной задачи для вставки.");
+      vscode.window.showWarningMessage(t("ui.no_active_task_for_paste"));
       return;
     }
     await vscode.env.clipboard.writeText(activeTask.prompt);
     try {
       const result = await focusAndPasteTask(activeTask);
       vscode.window.showInformationMessage(result.pasted
-        ? "Промпт вставлен в чат. Проверьте его и нажмите Enter."
-        : `Промпт скопирован. ${result.reason} Вставьте его вручную через Ctrl+V.`);
+        ? t("ui.prompt_pasted")
+        : t("ui.prompt_copied_manual", { reason: result.reason }));
     } catch (error) {
-      vscode.window.showErrorMessage(`Не удалось переключиться в чат: ${error.message}. Промпт оставлен в буфере обмена.`);
+      vscode.window.showErrorMessage(t("ui.focus_failed_clipboard_kept", { error: error.message }));
     }
   });
 
   const showClient = vscode.commands.registerCommand("mcpBridge.showClientId", async () => {
     await vscode.env.clipboard.writeText(clientId);
-    vscode.window.showInformationMessage(`client_id скопирован: ${clientId}`);
+    vscode.window.showInformationMessage(t("ui.client_id_copied", { client_id: clientId }));
   });
 
   context.subscriptions.push(sendResult, markRunning, pastePrompt, showClient, {
