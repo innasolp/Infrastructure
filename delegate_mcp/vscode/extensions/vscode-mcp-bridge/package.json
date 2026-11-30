@@ -4,7 +4,7 @@
   "publisher": "local",
   "version": "0.3.0",
   "engines": {
-    "vscode": "^1.80.0"
+    "vscode": "^1.82.0"
   },
   "capabilities": {
     "untrustedWorkspaces": {
@@ -50,6 +50,7 @@
         "mcpBridge.url": {
           "type": "string",
           "default": "http://127.0.0.1:8765",
+          "scope": "machine",
           "description": "URL of the local MCP IDE Bridge"
         },
         "mcpBridge.authToken": {

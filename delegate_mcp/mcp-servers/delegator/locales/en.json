@@ -47,6 +47,7 @@
     "client_not_connected": "client_id '{client_id}' is not connected, is inactive, or has no agent '{agent_id}'. Call get_ide_clients().",
     "no_ide_client": "No connected VS Code client with agent '{agent_id}'. Check mcp-ide-bridge and heartbeat.",
     "multiple_clients": "Several matching VS Code windows found. Repeat the call with a client_id from the list: {choices}",
+    "ide_task_failed": "IDE task {task_id} failed.",
     "queue_full": "The selected VS Code client queue is full (limit {limit} tasks).",
     "submit_transport_unsupported": "submit_task currently supports asynchronous enqueueing only for transport=ide_bridge",
     "invalid_json": "Invalid JSON",

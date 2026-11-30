@@ -47,6 +47,7 @@
     "client_not_connected": "client_id '{client_id}' не подключён, неактивен или не имеет агента '{agent_id}'. Вызови get_ide_clients().",
     "no_ide_client": "Нет подключённого VS Code-клиента с агентом '{agent_id}'. Проверь mcp-ide-bridge и heartbeat.",
     "multiple_clients": "Найдено несколько подходящих окон VS Code. Повтори вызов с client_id из списка: {choices}",
+    "ide_task_failed": "Задача IDE {task_id} завершилась ошибкой.",
     "queue_full": "Очередь выбранного VS Code-клиента переполнена (лимит {limit} задач).",
     "submit_transport_unsupported": "submit_task сейчас поддерживает асинхронную постановку только для transport=ide_bridge",
     "invalid_json": "Неверный JSON",

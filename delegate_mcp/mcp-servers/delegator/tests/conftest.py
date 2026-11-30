@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import delegator_mcp as dm
+import i18n
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -15,6 +16,12 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.unit)
         elif "integration" in parts:
             item.add_marker(pytest.mark.integration)
+
+
+@pytest.fixture(autouse=True)
+def english_test_locale(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Existing prompt and error assertions use English.
+    monkeypatch.setattr(i18n, "_active_lang", "en")
 
 
 @pytest.fixture

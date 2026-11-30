@@ -63,7 +63,8 @@ async def test_cli_nonzero_exit_code_raises_runtime_error(isolated_env: Path) ->
 
 
 @pytest.mark.asyncio
-async def test_cli_timeout_terminates_hung_subprocess(isolated_env: Path) -> None:
+@pytest.mark.parametrize("cancel", [False, True], ids=["timeout", "cancelled"])
+async def test_cli_terminates_hung_subprocess(isolated_env: Path, cancel: bool) -> None:
     cfg = json.loads(isolated_env.read_text(encoding="utf-8"))
     cfg["agents"].append(
         {
@@ -73,27 +74,38 @@ async def test_cli_timeout_terminates_hung_subprocess(isolated_env: Path) -> Non
             "command": sys.executable,
             "args": ["-c", "import time; time.sleep(10)"],
             "input_mode": "stdin",
-            "timeout_sec": 0.1,
+            "timeout_sec": 5 if cancel else 0.1,
         }
     )
     isolated_env.write_text(json.dumps(cfg), encoding="utf-8")
 
+    started = asyncio.Event()
     captured_process = None
     _original_create_subprocess_exec = asyncio.create_subprocess_exec
 
     async def _capture_subprocess_exec(*args, **kwargs):
         nonlocal captured_process
         captured_process = await _original_create_subprocess_exec(*args, **kwargs)
+        started.set()
         return captured_process
 
     with patch.object(asyncio, "create_subprocess_exec", _capture_subprocess_exec):
         try:
-            with pytest.raises(TimeoutError, match="cli-hang"):
-                await dm._run_via_cli(dm._get_agent_cfg("cli-hang"), "input")
+            cfg = dm._get_agent_cfg("cli-hang")
+            if cancel:
+                task = asyncio.create_task(dm._run_via_cli(cfg, "input"))
+                try:
+                    await asyncio.wait_for(started.wait(), timeout=2)
+                finally:
+                    task.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await task
+            else:
+                with pytest.raises(TimeoutError, match="cli-hang"):
+                    await dm._run_via_cli(cfg, "input")
+            assert captured_process is not None
+            assert captured_process.returncode is not None
         finally:
             if captured_process is not None and captured_process.returncode is None:
                 captured_process.kill()
-                await captured_process.wait()
-
-    assert captured_process is not None
-    assert captured_process.returncode is not None
+                await captured_process.communicate()

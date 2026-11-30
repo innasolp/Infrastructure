@@ -1,10 +1,10 @@
 {
   "mcpServers": {
     "model-delegator": {
-      "command": "python",
+      "command": "C:\\Users\\YOUR_USERNAME\\mcp-servers\\delegator\\.venv\\Scripts\\python.exe",
       "args": [
         "-c",
-        "import os, runpy; runpy.run_path(os.path.expanduser('~/mcp-servers/delegator/delegator_mcp.py'), run_name='__main__')"
+        "import runpy, sys; from pathlib import Path; server_dir = Path.home() / 'mcp-servers' / 'delegator'; sys.path.insert(0, str(server_dir)); runpy.run_path(str(server_dir / 'delegator_mcp.py'), run_name='__main__')"
       ],
       "env": {
         "DELEGATOR_LANG": "en",

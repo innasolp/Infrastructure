@@ -6,7 +6,7 @@ import shutil
 import sys
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import parse_qs
@@ -54,9 +54,34 @@ _ide_clients: dict[str, dict[str, Any]] = {}
 _ide_queues: dict[str, asyncio.Queue[str]] = {}
 _ide_tasks: dict[str, dict[str, Any]] = {}
 _ide_pending_futures: dict[str, asyncio.Future[str]] = {}
+_TERMINAL_TASK_STATUSES = frozenset(("completed", "failed", "cancelled", "timeout"))
+_TASK_RETENTION_SEC = 60 * 60
+_IDE_QUEUE_LIMIT = 100
 _bridge_runner: Optional[web.AppRunner] = None
 _bridge_running = False
 _bridge_error: Optional[str] = None
+
+
+def _task_expired(task: dict[str, Any], now: float) -> bool:
+    return (task["status"] in _TERMINAL_TASK_STATUSES
+            and now - task["updated_at"] >= _TASK_RETENTION_SEC)
+
+
+def _get_ide_task(task_id: str) -> Optional[dict[str, Any]]:
+    task = _ide_tasks.get(task_id)
+    if task is not None and _task_expired(task, time.time()):
+        del _ide_tasks[task_id]
+        return None
+    return task
+
+
+async def _expire_task_history() -> None:
+    while True:
+        await asyncio.sleep(60)
+        now = time.time()
+        expired = [task_id for task_id, task in _ide_tasks.items() if _task_expired(task, now)]
+        for task_id in expired:
+            del _ide_tasks[task_id]
 
 
 def _load_config() -> dict[str, Any]:
@@ -176,7 +201,7 @@ async def _handle_next_task(request: web.Request) -> web.Response:
     try:
         while True:
             task_id = await asyncio.wait_for(queue.get(), timeout=20.0)
-            task = _ide_tasks.get(task_id)
+            task = _get_ide_task(task_id)
             if not task or task["status"] != "queued":
                 continue  # отменённая или уже обработанная задача
             task["status"] = "claimed"
@@ -196,7 +221,7 @@ async def _handle_task_status(request: web.Request) -> web.Response:
     task_id = str(data.get("task_id", ""))
     client_id = str(data.get("client_id", ""))
     new_status = str(data.get("status", ""))
-    task = _ide_tasks.get(task_id)
+    task = _get_ide_task(task_id)
     if not task:
         return _json_error(t("errors.unknown_task_id"), 404)
     if task["client_id"] != client_id:
@@ -208,6 +233,10 @@ async def _handle_task_status(request: web.Request) -> web.Response:
     task["updated_at"] = time.time()
     if data.get("message"):
         task["message"] = str(data["message"])[:1000]
+    if new_status == "failed":
+        future = _ide_pending_futures.get(task_id)
+        if future and not future.done():
+            future.set_exception(RuntimeError(task.get("message") or t("errors.ide_task_failed", task_id=task_id)))
     return web.json_response({"ok": True, "status": new_status})
 
 
@@ -215,7 +244,7 @@ async def _handle_task_result(request: web.Request) -> web.Response:
     data = await _read_json(request)
     task_id = str(data.get("task_id", ""))
     client_id = str(data.get("client_id", ""))
-    task = _ide_tasks.get(task_id)
+    task = _get_ide_task(task_id)
     if not task:
         return _json_error(t("errors.unknown_or_expired_task_id"), 404)
     if task["client_id"] != client_id:
@@ -240,10 +269,10 @@ async def _handle_task_result(request: web.Request) -> web.Response:
 async def _handle_cancel_task(request: web.Request) -> web.Response:
     data = await _read_json(request)
     task_id = str(data.get("task_id", ""))
-    task = _ide_tasks.get(task_id)
+    task = _get_ide_task(task_id)
     if not task:
         return _json_error(t("errors.unknown_task_id"), 404)
-    if task["status"] in ("completed", "failed", "cancelled", "timeout"):
+    if task["status"] in _TERMINAL_TASK_STATUSES:
         return web.json_response({"ok": True, "status": task["status"]})
     task["status"] = "cancelled"
     task["updated_at"] = time.time()
@@ -292,9 +321,13 @@ async def _start_ide_bridge() -> Optional[web.AppRunner]:
 async def app_lifespan(server: FastMCP):
     global _bridge_runner
     _bridge_runner = await _start_ide_bridge()
+    history_cleanup = asyncio.create_task(_expire_task_history())
     try:
         yield
     finally:
+        history_cleanup.cancel()
+        with suppress(asyncio.CancelledError):
+            await history_cleanup
         if _bridge_runner:
             await _bridge_runner.cleanup()
         for future in list(_ide_pending_futures.values()):
@@ -345,6 +378,9 @@ async def _run_via_ide_bridge(agent_cfg: dict[str, Any], prompt: str,
     if not _bridge_running:
         raise RuntimeError(t("errors.bridge_unavailable", reason=_bridge_error or t("status.bridge_not_running")))
     client = _select_client(agent_cfg["id"], client_id, workspace_id)
+    queue = _ide_queues.setdefault(client["client_id"], asyncio.Queue())
+    if queue.qsize() >= _IDE_QUEUE_LIMIT:
+        raise RuntimeError(t("errors.queue_full", limit=_IDE_QUEUE_LIMIT))
     task_id = str(uuid.uuid4())
     timeout = float(agent_cfg.get("timeout_sec", 600))
     loop = asyncio.get_running_loop()
@@ -359,11 +395,6 @@ async def _run_via_ide_bridge(agent_cfg: dict[str, Any], prompt: str,
         "vscode_focus_command": agent_cfg.get("vscode_focus_command", "")
     }
     _ide_tasks[task_id] = task
-    queue = _ide_queues.setdefault(client["client_id"], asyncio.Queue())
-    if queue.qsize() > 100:
-        _ide_pending_futures.pop(task_id, None)
-        _ide_tasks.pop(task_id, None)
-        raise RuntimeError(t("errors.queue_full", limit=100))
     await queue.put(task_id)
     logger.info(t("status.log_task_queued", task_id=task_id, agent_id=agent_cfg["id"], client_id=client["client_id"]))
     try:
@@ -408,10 +439,13 @@ async def _run_via_cli(agent_cfg: dict[str, Any], prompt: str) -> str:
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env)
     try:
         stdout, stderr = await asyncio.wait_for(proc.communicate(input=stdin_bytes), timeout=timeout)
-    except asyncio.TimeoutError:
-        proc.kill()
+    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+        with suppress(ProcessLookupError):
+            proc.kill()
         await proc.communicate()
-        raise TimeoutError(t("errors.cli_timeout", agent_id=agent_cfg['id'], timeout=timeout))
+        if isinstance(exc, asyncio.CancelledError):
+            raise
+        raise TimeoutError(t("errors.cli_timeout", agent_id=agent_cfg['id'], timeout=timeout)) from exc
     out = stdout.decode("utf-8", errors="replace").strip()
     err = stderr.decode("utf-8", errors="replace").strip()
     if proc.returncode != 0:
@@ -552,8 +586,8 @@ async def submit_task(goal: str, step_by_step_instructions: list[str],
             "prompt": prompt, "status": "queued", "created_at": time.time(), "updated_at": time.time(),
             "result": None, "message": "", "vscode_focus_command": cfg.get("vscode_focus_command", "")}
     queue = _ide_queues.setdefault(client["client_id"], asyncio.Queue())
-    if queue.qsize() >= 100:
-        raise RuntimeError(t("errors.queue_full", limit=100))
+    if queue.qsize() >= _IDE_QUEUE_LIMIT:
+        raise RuntimeError(t("errors.queue_full", limit=_IDE_QUEUE_LIMIT))
     _ide_tasks[task_id] = task
     await queue.put(task_id)
     return json.dumps({"task_id": task_id, "status": "queued", "agent_id": cfg["id"],
@@ -563,7 +597,7 @@ async def submit_task(goal: str, step_by_step_instructions: list[str],
 @mcp.tool()
 async def get_task_status(task_id: str) -> str:
     """Возвращает состояние задачи по task_id."""
-    task = _ide_tasks.get(task_id)
+    task = _get_ide_task(task_id)
     if not task:
         return json.dumps({"error": "task_not_found", "task_id": task_id})
     return json.dumps({k: v for k, v in task.items() if k not in ("prompt", "result")}, ensure_ascii=False, indent=2)
@@ -572,7 +606,7 @@ async def get_task_status(task_id: str) -> str:
 @mcp.tool()
 async def get_task_result(task_id: str) -> str:
     """Возвращает результат завершённой задачи. Если задача ещё выполняется, возвращает её статус."""
-    task = _ide_tasks.get(task_id)
+    task = _get_ide_task(task_id)
     if not task:
         return json.dumps({"error": "task_not_found", "task_id": task_id})
     if task["status"] == "completed":
@@ -583,10 +617,10 @@ async def get_task_result(task_id: str) -> str:
 @mcp.tool()
 async def cancel_task(task_id: str) -> str:
     """Отменяет ещё не завершённую задачу. Уже отправленный промпт физически остановить в стороннем чате нельзя."""
-    task = _ide_tasks.get(task_id)
+    task = _get_ide_task(task_id)
     if not task:
         return json.dumps({"error": "task_not_found", "task_id": task_id})
-    if task["status"] not in ("completed", "failed", "cancelled", "timeout"):
+    if task["status"] not in _TERMINAL_TASK_STATUSES:
         task["status"] = "cancelled"
         task["updated_at"] = time.time()
         future = _ide_pending_futures.get(task_id)

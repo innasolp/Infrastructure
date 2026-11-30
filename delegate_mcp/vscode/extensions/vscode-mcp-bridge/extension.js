@@ -4,6 +4,7 @@ const { execFile } = require("child_process");
 const { promisify } = require("util");
 const { initI18n, t } = require("./i18n");
 const execFileAsync = promisify(execFile);
+const pasteShortcut = process.platform === "darwin" ? "Command+V" : "Ctrl+V";
 
 function bridgeConfig() {
   const cfg = vscode.workspace.getConfiguration("mcpBridge");
@@ -38,7 +39,11 @@ async function fetchJson(path, options = {}) {
     signal: options.signal || AbortSignal.timeout(25000),
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(body.error || `HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
   return body;
 }
 
@@ -169,14 +174,14 @@ async function pollTasks() {
       const action = t("ui.mark_running_action");
       const pasteMessage = pasteResult.pasted
         ? t("ui.pasted_ok")
-        : t("ui.pasted_to_clipboard", { reason: pasteResult.reason });
+        : t("ui.pasted_to_clipboard", { reason: pasteResult.reason, shortcut: pasteShortcut });
       vscode.window.showInformationMessage(
         t("ui.task_ready_notice", { agent_name: task.agent_name, paste_message: pasteMessage }),
         action,
       ).then(async (choice) => {
-        if (choice === action && activeTask) {
+        if (choice === action && activeTask?.task_id === task.task_id) {
           try {
-            await reportTaskStatus(activeTask, "running");
+            await reportTaskStatus(task, "running");
             vscode.window.showInformationMessage(t("ui.marked_running"));
           } catch (error) {
             vscode.window.showErrorMessage(t("ui.status_update_failed", { error: error.message }));
@@ -208,23 +213,28 @@ function activate(context) {
       vscode.window.showWarningMessage(t("ui.no_active_task_from_mcp"));
       return;
     }
+    const task = activeTask;
     const resultText = await vscode.env.clipboard.readText();
+    if (activeTask?.task_id !== task.task_id) return;
     if (!resultText.trim()) {
       vscode.window.showWarningMessage(t("ui.clipboard_empty"));
       return;
     }
-    const task = activeTask;
     try {
       await fetchJson("/task-result", {
         method: "POST",
         body: JSON.stringify({ task_id: task.task_id, client_id: clientId, result: resultText }),
         signal: AbortSignal.timeout(10000),
       });
-      if (activeTask && activeTask.task_id === task.task_id) activeTask = null;
+      if (activeTask?.task_id === task.task_id) activeTask = null;
       vscode.window.showInformationMessage(t("ui.result_sent"));
     } catch (error) {
-      // Не очищаем activeTask: пользователь может повторить отправку.
-      vscode.window.showErrorMessage(t("ui.result_send_failed", { error: error.message }));
+      if (error.status === 404 || error.status === 409) {
+        if (activeTask?.task_id === task.task_id) activeTask = null;
+        vscode.window.showErrorMessage(t("ui.result_rejected", { error: error.message }));
+      } else {
+        vscode.window.showErrorMessage(t("ui.result_send_failed", { error: error.message }));
+      }
     }
   });
 
@@ -251,7 +261,7 @@ function activate(context) {
       const result = await focusAndPasteTask(activeTask);
       vscode.window.showInformationMessage(result.pasted
         ? t("ui.prompt_pasted")
-        : t("ui.prompt_copied_manual", { reason: result.reason }));
+        : t("ui.prompt_copied_manual", { reason: result.reason, shortcut: pasteShortcut }));
     } catch (error) {
       vscode.window.showErrorMessage(t("ui.focus_failed_clipboard_kept", { error: error.message }));
     }

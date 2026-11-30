@@ -264,3 +264,79 @@ async def test_start_ide_bridge_binds_real_tcp_socket_and_handles_port_conflict(
         assert dm._bridge_error is not None
     finally:
         await runner.cleanup()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait_for_result", [True, False])
+async def test_failed_status_preserves_message_and_wakes_waiting_caller(
+    isolated_env: Path, wait_for_result: bool
+) -> None:
+    async with TestClient(TestServer(_build_v2_bridge_app())) as client:
+        heartbeat = {"client_id": "win", "agents": {"ide-mock": {"available": True}}}
+        assert (await client.post("/heartbeat", json=heartbeat)).status == 200
+
+        waiting = None
+        if wait_for_result:
+            waiting = asyncio.create_task(dm._run_via_ide_bridge(dm._get_agent_cfg("ide-mock"), "prompt"))
+        else:
+            await dm.submit_task("goal", [], "context", "text")
+
+        try:
+            response = await client.get("/next-task", params={"client_id": "win"})
+            task_id = (await response.json())["task"]["task_id"]
+            payload = {"task_id": task_id, "client_id": "win", "status": "running"}
+            assert (await client.post("/task-status", json=payload)).status == 200
+            if waiting is not None:
+                assert not waiting.done()
+
+            payload.update(status="failed", message="Worker stopped")
+            assert (await client.post("/task-status", json=payload)).status == 200
+            if waiting is not None:
+                with pytest.raises(RuntimeError, match="Worker stopped"):
+                    await asyncio.wait_for(waiting, timeout=0.5)
+            assert json.loads(await dm.get_task_result(task_id)) == {
+                "task_id": task_id, "status": "failed", "message": "Worker stopped",
+            }
+        finally:
+            if waiting is not None and not waiting.done():
+                waiting.cancel()
+                await asyncio.gather(waiting, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_task_history_expires_only_terminal_tasks(isolated_env: Path) -> None:
+    async with TestClient(TestServer(_build_v2_bridge_app())) as client:
+        await client.post("/heartbeat", json={"client_id": "win", "agents": {"ide-mock": {"available": True}}})
+        completed_id = json.loads(await dm.submit_task("finish", [], "context", "text"))["task_id"]
+        queued_id = json.loads(await dm.submit_task("wait", [], "context", "text"))["task_id"]
+
+        await client.get("/next-task", params={"client_id": "win"})
+        response = await client.post("/task-result", json={
+            "task_id": completed_id, "client_id": "win", "result": "finished",
+        })
+        assert response.status == 200
+        assert json.loads(await dm.get_task_status(completed_id))["status"] == "completed"
+        assert await dm.get_task_result(completed_id) == "finished"
+
+        for task_id in (completed_id, queued_id):
+            dm._ide_tasks[task_id]["updated_at"] -= dm._TASK_RETENTION_SEC + 1
+        assert json.loads(await dm.get_task_result(completed_id))["error"] == "task_not_found"
+        assert completed_id not in dm._ide_tasks
+        assert json.loads(await dm.get_task_status(queued_id))["status"] == "queued"
+
+
+@pytest.mark.asyncio
+async def test_both_submission_paths_reject_full_queue(isolated_env: Path) -> None:
+    async with TestClient(TestServer(_build_v2_bridge_app())) as client:
+        await client.post("/heartbeat", json={"client_id": "win", "agents": {"ide-mock": {"available": True}}})
+        for _ in range(100):
+            await dm.submit_task("goal", [], "context", "text")
+
+        with pytest.raises(RuntimeError) as async_error:
+            await dm.submit_task("goal", [], "context", "text")
+        with pytest.raises(RuntimeError) as sync_error:
+            await dm._run_via_ide_bridge(dm._get_agent_cfg("ide-mock"), "prompt")
+
+        assert str(sync_error.value) == str(async_error.value)
+        assert "100" in str(sync_error.value)
+        assert len(dm._ide_tasks) == dm._ide_queues["win"].qsize() == 100
+        assert not dm._ide_pending_futures

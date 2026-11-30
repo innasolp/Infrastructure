@@ -4,17 +4,29 @@
 
 - `delegator_mcp.py` — MCP-сервер с маршрутизацией по `client_id`, heartbeat по окнам VS Code, статусами задач и async MCP tools.
 - `extension.js`, `package.json` — расширение MCP IDE Bridge 0.3.0.
-- `install.ps1` — сборка VSIX из исходников этой папки и установка.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5af467dc67d03e8e1803c1c67e8f91aa87d519b0f00198d49e48c916fde3038e -->
+
+- `vscode/extensions/vscode-mcp-bridge/vscode_mcp_bridge_install.ps1` — сборка и установка VSIX из исходников рядом со скриптом.
 
 ## Установка
 
 1. Сделайте резервную копию текущих файлов.
-2. Замените `delegator_mcp.py` новой версией. Оставьте рядом свой `agents.json`.
-3. Установите расширение из этой папки командой PowerShell:
+2. Замените `delegator_mcp.py` новой версией. Оставьте рядом `agents.json`, `i18n.py` и каталог `locales`. Запустите `python_install.ps1`, чтобы создать виртуальное окружение в Windows. В `strong-agent/mcp.json` замените пример пути в `command` на полный путь к `.venv/Scripts/python.exe` в вашем профиле Windows. Если вы создали виртуальное окружение вручную в macOS или Linux, укажите полный путь к `.venv/bin/python`.
+3. Установите расширение. Запустите команду из каталога `delegate_mcp`. Скрипт ищет исходники относительно собственного каталога.
 
    ```powershell
-   .\install.ps1
+   .\vscode\extensions\vscode-mcp-bridge\vscode_mcp_bridge_install.ps1
    ```
+
+   Для расширения нужен VS Code 1.82 или новее.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:aed905b2c0bb78c26fd4eabcf0be7f22436b65b975a92bc95ed94a60bb21f0f4 -->
 
 4. Задайте один и тот же секрет в окружении MCP-сервера и настройках VS Code.
 
@@ -24,7 +36,7 @@
    "MCP_BRIDGE_TOKEN": "длинная-случайная-строка"
    ```
 
-   В VS Code Settings JSON добавьте:
+   Добавьте следующие параметры в VS Code User Settings JSON. Если вы задали `mcpBridge.url` в настройках рабочего пространства, перенесите его в настройки пользователя.
 
    ```json
    "mcpBridge.authToken": "та-же-длинная-случайная-строка",
@@ -35,6 +47,8 @@
    Если токен не задан на стороне MCP, сервер оставляет loopback HTTP API без авторизации для совместимости, но для постоянной работы это не рекомендуется.
 
 5. Перезапустите MCP-сервер и окна VS Code.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Маршрутизация
 
@@ -64,7 +78,13 @@
 
 ## Ограничения текущей реализации
 
-- Реестр задач и клиентские heartbeat хранятся в памяти процесса. После перезапуска MCP-сервера незавершённые задачи теряются.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:285205c6ef1a8e4f36e318630c863a1114b8efe6f77804557223cb0c25bada98 -->
+
+- Реестр задач и клиентские heartbeat хранятся в памяти процесса. После перезапуска MCP-сервера задачи теряются. Пока сервер работает, статус и результат завершившейся задачи доступны в течение часа.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - `cancel_task` отменяет ожидание/доставку, но не может остановить уже запущенную генерацию в стороннем чате.
 - `submit_task` асинхронен только для `ide_bridge`; для `openai` и `cli` используй синхронный `delegate_to_weak_agent` либо `expand_and_execute`.
 - Наличие расширения в VS Code означает installed, но не гарантирует авторизацию/готовность чата. Фактическое начало работы отмечается вручную.
